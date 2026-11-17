@@ -113,8 +113,8 @@ def build_markdown_report(runs: pd.DataFrame, summary: pd.DataFrame) -> str:
         out += [
             "## T2 — Main results and extensions",
             "",
-            "| Subset | Block | Scenario | Target | Cond | Level | Stated | Role / Weights | Implied ATE | Regret | Wrong recs | B0→B4 gap closed | Harmed-subgroup effect | Log-loss, trial | Log-loss, obs | Weights changed | L2 of Δ | Corr with B6 |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| Subset | Block | Scenario | Target | Cond | Level | Stated | Role / Weights | Implied ATE | Regret | Wrong recs | B0→B4 gap closed | Harmed-subgroup effect | Log-loss, trial | Log-loss, obs | Weights changed | L2 of Δ | Corr with B6 | Corr τ_f, τ | Treat. col.: flipped / zeroed / other |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
         for _, row in non_pilot.sort_values(
             ["subset", "block", "scenario", "target", "knowledge_level", "stated"]
@@ -151,6 +151,11 @@ def build_markdown_report(runs: pd.DataFrame, summary: pd.DataFrame) -> str:
                         "—" if pd.isna(row["n_changed_mean"]) else f"{row['n_changed_mean']:.1f}",
                         _pm(row, "l2", 2),
                         _pm(row, "shortcut_corr", 2),
+                        _pm(row, "het_corr", 2),
+                        "—"
+                        if pd.isna(row.get("tc_flipped_mean"))
+                        else f"{row['tc_flipped_mean']:.0%} / {row['tc_zeroed_mean']:.0%} / "
+                        f"{row['tc_other_mean']:.0%}",
                     ]
                 )
                 + " |"
@@ -217,6 +222,16 @@ def build_markdown_report(runs: pd.DataFrame, summary: pd.DataFrame) -> str:
                 f"{row['n_worse_than_unedited']} | {row['regret_median']:.4f} |"
             )
         out.append("")
+
+    out += [
+        "**Corr τ_f, τ** is the Pearson correlation between the implied and the true effect across "
+        "the 10,000 evaluation patients: whether the edit keeps the ranking of patients by benefit "
+        "(B0 0.905, B3 with K2 0.803, B7 0.905, B4 0.997, B6 0.329 in S2). **Treatment column** "
+        "splits the changed treatment weights into sign flips, entries set to (nearly) zero "
+        "(|new| < 0.1·|old|) and other changes; the correlation with B6 cannot tell flipping from "
+        "zeroing. Both metrics are post hoc (not in PLAN.md).",
+        "",
+    ]
 
     # T3: Cost and failure rates.
     estimated = "editor_settings_sdk" in runs.columns and bool(

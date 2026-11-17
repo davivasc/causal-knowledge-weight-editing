@@ -51,8 +51,8 @@ def scenario_table(summary, scenario: str) -> str:
     b4 = pick(summary, scenario, "B4")["regret_mean"]
     lines = [
         "| Method | Implied ATE | Regret | Wrong recs | B0→B4 gap closed | Harmed-subgroup effect | "
-        "Log-loss, trial | Log-loss, observational | Weights changed | L2 of Δ |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "Log-loss, trial | Log-loss, observational | Weights changed | L2 of Δ | Corr τ_f, τ |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for _, row in rows.iterrows():
         policy_only = row["method"] in {"treat_all", "B7"}
@@ -72,6 +72,7 @@ def scenario_table(summary, scenario: str) -> str:
                     if pd.isna(row.get("n_changed_mean"))
                     else f"{row['n_changed_mean']:.0f} of 97",
                     "—" if pd.isna(row.get("l2_mean")) else f"{row['l2_mean']:.2f}",
+                    "—" if row["method"] == "treat_all" else pm(row, "het_corr", 3),
                 ]
             )
             + " |"

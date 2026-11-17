@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 from causal_edit.scenarios import design_matrix
-from causal_edit.target import Params, delta, flatten, forward
+from causal_edit.target import Params, delta, flatten, forward, get_slots, treatment_slots
 
 CHANGED_TOL = 1e-6
 
@@ -44,6 +44,11 @@ def policy_metrics(tau_true: np.ndarray, tau_model: np.ndarray) -> dict:
         "regret": regret(tau_true, tau_model),
         "wrong_rate": wrong_rate(tau_true, tau_model),
     }
+    # Does the model keep the ranking of patients by effect? Regret saturates at the
+    # "treat everyone" value whenever every implied effect is positive, which hides how
+    # much heterogeneity an edit preserved or destroyed.
+    out["het_corr"] = heterogeneity_correlation(tau_true, tau_model)
+    out["frac_treated"] = float(np.mean(tau_model > 0))
     if harmed.any():
         # Mean implied effect among patients the treatment truly harms, next to the truth.
         out["harmed_effect_implied"] = float(tau_model[harmed].mean())
@@ -52,6 +57,39 @@ def policy_metrics(tau_true: np.ndarray, tau_model: np.ndarray) -> dict:
         out["harmed_effect_implied"] = float("nan")
         out["harmed_effect_true"] = float("nan")
     return out
+
+
+def heterogeneity_correlation(tau_true: np.ndarray, tau_model: np.ndarray) -> float:
+    """Pearson correlation between implied and true effects across patients (nan if constant)."""
+    if np.std(tau_true) == 0 or np.std(tau_model) == 0:
+        return float("nan")
+    return float(np.corrcoef(tau_true, tau_model)[0, 1])
+
+
+def treatment_edit_profile(original: Params, edited: Params, zero_tol: float = 0.1) -> dict:
+    """How the treatment column was changed, among its entries that changed.
+
+    The correlation with B6 cannot separate flipping a weight from shrinking it toward
+    zero (both deltas point along -w). This splits the changed entries into
+      flipped  sign reversed and |new| >= zero_tol * |old|
+      zeroed   |new| < zero_tol * |old|
+      other    same sign (shrunk or grown)
+    """
+    slots = treatment_slots(original)
+    old, new = get_slots(original, slots), get_slots(edited, slots)
+    changed = np.abs(new - old) > CHANGED_TOL
+    n = int(changed.sum())
+    if n == 0:
+        return {"tc_changed": 0, "tc_flipped": np.nan, "tc_zeroed": np.nan, "tc_other": np.nan}
+    old, new = old[changed], new[changed]
+    zeroed = np.abs(new) < zero_tol * np.abs(old)
+    flipped = (np.sign(new) == -np.sign(old)) & ~zeroed
+    return {
+        "tc_changed": n,
+        "tc_flipped": float(flipped.mean()),
+        "tc_zeroed": float(zeroed.mean()),
+        "tc_other": float((~zeroed & ~flipped).mean()),
+    }
 
 
 def gap_closed(value: float, start: float, end: float) -> float:

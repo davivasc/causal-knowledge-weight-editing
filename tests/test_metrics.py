@@ -4,11 +4,13 @@ from causal_edit.baselines import b6_sign_flip
 from causal_edit.metrics import (
     edit_size,
     gap_closed,
+    heterogeneity_correlation,
     implied_effect,
     max_regret,
     policy_metrics,
     regret,
     shortcut_correlation,
+    treatment_edit_profile,
     wilson_interval,
     wrong_rate,
 )
@@ -83,3 +85,21 @@ def test_wilson_interval():
     low, high = wilson_interval(16, 18)
     assert np.isclose(low, 0.672, atol=2e-3) and np.isclose(high, 0.969, atol=2e-3)
     assert wilson_interval(0, 5)[0] == 0.0
+
+
+def test_heterogeneity_correlation():
+    assert np.isclose(heterogeneity_correlation(TAU, 2 * TAU + 1), 1.0)
+    assert np.isnan(heterogeneity_correlation(TAU, np.full(4, 0.1)))  # "treat everyone"
+    assert policy_metrics(TAU, TAU)["frac_treated"] == 0.5
+
+
+def test_treatment_edit_profile_separates_flip_from_zeroing(params):
+    flipped = b6_sign_flip(params)
+    assert treatment_edit_profile(params, flipped)["tc_flipped"] == 1.0
+    zeroed = copy_params(params)
+    zeroed["W1"][3, :] = 0.0
+    profile = treatment_edit_profile(params, zeroed)
+    assert profile["tc_zeroed"] == 1.0 and profile["tc_flipped"] == 0.0
+    # Both look identical to the B6 correlation, which is why the profile exists.
+    assert np.isclose(shortcut_correlation(params, zeroed, flipped), 1.0)
+    assert treatment_edit_profile(params, params)["tc_changed"] == 0

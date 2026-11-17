@@ -15,6 +15,7 @@ from causal_edit.metrics import (
     log_loss,
     policy_metrics,
     shortcut_correlation,
+    treatment_edit_profile,
     wilson_interval,
 )
 from causal_edit.pipeline import evaluation_sets, trained_model
@@ -40,6 +41,10 @@ NUMERIC_METRICS = [
     "regret",
     "wrong_rate",
     "frac_treated",
+    "het_corr",
+    "tc_flipped",
+    "tc_zeroed",
+    "tc_other",
     "harmed_effect_implied",
     "harmed_effect_true",
     "logloss_trial",
@@ -89,8 +94,7 @@ def score_record(config: dict, record: dict, ev: dict, b5_draws: int = 0) -> dic
     row["editor_settings_sdk"] = (record.get("editor_settings") or {}).get("sdk", "")
     row["explanation"] = record.get("explanation") or ""
     row |= policy_metrics(ev["tau"], tau)
-    # Share of patients the edited model recommends treating; 1.0 is "treat everyone".
-    row["frac_treated"] = float(np.mean(tau > 0))
+    row |= treatment_edit_profile(original, edited)
     row["regret_before"] = before["regret"]
     row["ate_before"] = before["ate_implied"]
     row["stated_error"] = abs(row["ate_implied"] - row["stated"])

@@ -47,6 +47,7 @@ from causal_edit.metrics import (  # noqa: E402
     log_loss,
     policy_metrics,
     shortcut_correlation,
+    treatment_edit_profile,
 )
 from causal_edit.pipeline import (  # noqa: E402
     covariate_sample,
@@ -85,6 +86,7 @@ def model_row(ev: dict, params, original=None, shortcut=None) -> dict:
         row.update(
             {key: size[key] for key in ("n_changed", "frac_changed", "l2", "params_touched")}
         )
+        row.update(treatment_edit_profile(original, params))
         if shortcut is not None:
             row["shortcut_corr"] = shortcut_correlation(original, params, shortcut)
     return row

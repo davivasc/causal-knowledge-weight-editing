@@ -34,7 +34,7 @@ Mean ± standard deviation over 5 seeds on 10,000 fresh patients; main target: a
 
 ```bash
 make env        # Python 3.11, pinned versions (uv)
-make test       # 88 unit tests
+make test       # 90 unit tests
 make lint       # ruff check + format check
 make baselines  # scenarios, trained targets, B0-B8, sanity checks; no network, no cost
 make figures    # F1-F7 and one_pager, drawn from results/ and logs/
@@ -86,6 +86,8 @@ Mean ± SD across the 5 seeds (`all` runs = primary analysis; `0` invalid/failed
 | **LLM, Ladder: mlp64x64 (4,545)** | **S2** | **mlp64x64** | **K2 ($+0.08$)** | **$+0.029 \pm 0.015$** | **$0.0731 \pm 0.0016$** | **$37.4\% \pm 0.3$** | **$23\%$** | **$+0.035 \pm 0.013$** | **$0.840 \pm 0.024$** | **$0.781 \pm 0.019$** | **64.6 of 4,545** | **3.60** | **0.96** |
 
 **Reading T2.** Means hide how often an edit is one of the trivial policies (post hoc diagnostics in [`results/llm.md`](results/llm.md)). The edited model recommends treatment to every patient in 2 of 15 runs of the main cell (`K2`), 5 of 15 with `K1`, 3 of 5 in Condition B, 3 of 5 without weights, 2 of 5 in S3 with `K2`, and 8 of 15 on the two-hidden-layer targets. In S1 all 5 runs treat everyone, which is the optimal policy there: the zero regret is what “treat everyone” and the sign flip `B6` also obtain, and the S1 edits are close to the sign flip (correlation $0.87$ to $1.00$), so S1 is a sanity check and not evidence of a calibrated edit. “Corr with B6” cannot tell shrinking treatment weights toward zero from flipping them (both are proportional to $-w$), so a value near 1 does not by itself mean a sign flip.
+
+**Does the edit keep the heterogeneity?** (post hoc; correlation between implied and true effect across patients, in [`results/llm.md`](results/llm.md)). The unedited model already ranks patients well ($0.905$ in S2): its error is a near-constant shift, which is why `B7` keeps $0.905$. `B3` with `K2` lowers it to $0.803$. The LLM with `K2` reaches $0.71 \pm 0.14$: it fixes the level but loses part of the ranking, which is where its extra regret comes from. With `K1` it falls to $0.40$, and the treatment-column profile shows why: 100% of the changed treatment weights are sign flips. With `K2`, 57% of the changed entries are set to zero and 38% flipped. On the two-hidden-layer targets the correlation is $0.04$, $0.14$ and $-0.28$ (75–98% of changed entries zeroed), and in Condition B it is $0.31$: those edits remove the effect's dependence on `feature_3` rather than correct it. In S3 the LLM reaches $0.35$ with `K2` and $0.32 \pm 0.71$ with `K3` (good on three seeds, negative on two).
 
 ### F2 — Manipulation test
 
