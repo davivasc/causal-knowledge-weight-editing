@@ -3,7 +3,12 @@ import numpy as np
 import pandas as pd
 
 from causal_edit import ROOT
-from causal_edit.analysis import aggregate_runs, controls_summary, manipulation_summary
+from causal_edit.analysis import (
+    aggregate_runs,
+    controls_summary,
+    manipulation_summary,
+    posthoc_diagnostics,
+)
 from causal_edit.baselines import b6_sign_flip
 from causal_edit.plots import (
     figure_f1,
@@ -150,3 +155,58 @@ def test_all_figures_render(params):
     ]:
         assert fig is not None
         plt.close(fig)
+
+
+def _false_value_runs(after: list[float], before: float = -0.35) -> pd.DataFrame:
+    rows = []
+    for seed, value in enumerate(after):
+        for stated, implied in ((0.08, 0.08), (-0.20, value)):
+            rows.append(
+                {
+                    "block": "main" if stated > 0 else "manipulation",
+                    "scenario": "S2",
+                    "target": "mlp16",
+                    "seed": seed,
+                    "knowledge_level": "K2",
+                    "stated": stated,
+                    "model_role": "original",
+                    "show_weights": True,
+                    "valid": True,
+                    "ate_implied": implied,
+                    "ate_before": before,
+                    "regret": 0.05,
+                    "wrong_rate": 0.3,
+                    "stated_error": abs(implied - stated),
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_unedited_model_meets_the_planned_false_value_rule_but_not_the_strict_one():
+    # Seed 0 is not edited at all (-0.35), seed 1 moves away (-0.45), seed 2 moves to -0.21.
+    manip = manipulation_summary(_false_value_runs([-0.35, -0.45, -0.21]), truth_ate=0.085)
+    assert manip["false_followed_seeds"] == 3  # planned rule: closer to -0.20 than to truth
+    assert manip["false_unedited_pass_seeds"] == 3
+    assert manip["false_moved_toward_seeds"] == 1
+
+
+def test_posthoc_diagnostics_counts_trivial_policies():
+    base = {
+        "block": "ladder", "scenario": "S2", "target": "mlp32x32", "condition": "A",
+        "knowledge_level": "K2", "stated": 0.08, "model_role": "original",
+        "show_weights": True, "regret_before": 0.09,
+    }  # fmt: skip
+    runs = pd.DataFrame(
+        [
+            base | {"seed": 0, "frac_treated": 1.0, "regret": 0.072},
+            base | {"seed": 1, "frac_treated": 1.0, "regret": 0.072},
+            base | {"seed": 2, "frac_treated": 0.4, "regret": 0.10},
+            base | {"seed": 3, "frac_treated": 0.0, "regret": 0.05},
+        ]
+    )
+    row = posthoc_diagnostics(runs).iloc[0]
+    assert row["n_runs"] == 4
+    assert row["n_treat_everyone"] == 2
+    assert row["n_treat_no_one"] == 1
+    assert row["n_worse_than_unedited"] == 1
+    assert posthoc_diagnostics(runs.drop(columns="frac_treated")).empty

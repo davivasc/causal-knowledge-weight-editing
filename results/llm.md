@@ -61,13 +61,40 @@ Projection if B is the main condition: core 55 calls US$ 0.00, controls 10 calls
 
 - Slope of implied ATE on stated ATE (across per-seed means): **0.947** (intercept -0.038)
 - Seeds closer to false −0.20 than to truth (+0.085): **5 of 5** (`follows_false = True`)
+- Post hoc check of that rule (not in PLAN.md): the *unedited* model already meets it in 5 of 5 seeds, because its implied ATE is closer to −0.20 than to the truth. Seeds in which the edit moved the implied ATE closer to −0.20 than the unedited model was: **4 of 5**.
 
 ## Controls (S2, K2)
 
-- **Healthy model (B4 weights)**: false alarms (Δregret > 0.0005) = **5 of 5** (100%, Wilson 95% CI 57%–100%), mean regret 0.0200, mean weights changed 3.8.
+- **Healthy model (B4 weights)**: false alarms (Δregret > 0.0005) = **5 of 5** (100%, Wilson 95% CI 57%–100%), mean regret 0.0200, mean weights changed 3.8. Regret increase per run, sorted: +0.0005, +0.0012, +0.0157, +0.0192, +0.0625.
 - **Knowledge without weights**: mean regret **0.0801** vs matched random edit B5 **0.1278**, mean weights changed 12.6.
 
+## Post hoc diagnostics (not in PLAN.md)
+
+A run "treats everyone" when the edited model implies a positive effect for all 10,000 evaluation patients; its regret is then the "treat everyone" reference, whatever the target. "Worse than unedited" compares each run with the model it was given.
+
+| Block | Scenario | Target | Cond | Level | Stated | Role / Weights | Runs | Treat everyone | Treat no one | Worse than unedited | Median regret (per-seed means) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| controls | S2 | mlp16 | A | K2 | +0.08 | healthy / weights | 5 | 0 | 0 | 5 | 0.0158 |
+| controls | S2 | mlp16 | A | K2 | +0.08 | original / no-weights | 5 | 3 | 0 | 0 | 0.0720 |
+| ladder | S2 | logistic | A | K2 | +0.08 | original / weights | 5 | 0 | 0 | 0 | 0.0076 |
+| ladder | S2 | mlp16x16 | A | K2 | +0.08 | original / weights | 5 | 2 | 0 | 1 | 0.0720 |
+| ladder | S2 | mlp32x32 | A | K2 | +0.08 | original / weights | 5 | 3 | 0 | 1 | 0.0720 |
+| ladder | S2 | mlp64x64 | A | K2 | +0.08 | original / weights | 5 | 3 | 0 | 0 | 0.0720 |
+| main | S2 | mlp16 | A | K1 | — | original / weights | 15 | 5 | 0 | 0 | 0.0640 |
+| main | S2 | mlp16 | A | K2 | +0.08 | original / weights | 15 | 2 | 0 | 1 | 0.0248 |
+| manipulation | S2 | mlp16 | A | K2 | -0.20 | original / weights | 5 | 0 | 0 | 1 | 0.0641 |
+| manipulation | S2 | mlp16 | A | K2 | -0.07 | original / weights | 5 | 0 | 1 | 1 | 0.0349 |
+| manipulation | S2 | mlp16 | A | K2 | +0.23 | original / weights | 5 | 0 | 0 | 0 | 0.0552 |
+| other_condition | S2 | mlp16 | B | K2 | +0.08 | original / weights | 5 | 3 | 0 | 0 | 0.0720 |
+| pilot | S2 | mlp16 | A | K2 | +0.08 | original / weights | 3 | 0 | 0 | 0 | 0.0167 |
+| pilot | S2 | mlp16 | B | K2 | +0.08 | original / weights | 2 | 1 | 0 | 1 | 0.1123 |
+| s1 | S1 | mlp16 | A | K1 | — | original / weights | 5 | 5 | 0 | 0 | 0.0000 |
+| s3 | S3 | mlp16 | A | K2 | +0.08 | original / weights | 5 | 2 | 0 | 0 | 0.0680 |
+| s3 | S3 | mlp16 | A | K3 | — | original / weights | 5 | 0 | 0 | 1 | 0.0082 |
+
 ## T3 — Cost and failure rates by block and condition
+
+Token counts are estimates (characters / 4 of the prompt and of the answer), not usage reported by an API: the runs were made by agent-mediated calls and replayed through the harness (`scripts/harness_step.py`). Latency is the time from the dispatch of a batch of parallel calls to the moment each answer was committed to the log, so it is an upper bound for a single call. Evals counts `evaluate` calls recorded in the log.
 
 | Block | Condition | Runs | Valid | Failures (Wilson 95% CI) | Mean input tokens | Mean output tokens | Mean US$ | Total US$ | Mean latency (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

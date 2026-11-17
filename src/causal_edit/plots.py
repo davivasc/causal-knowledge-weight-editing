@@ -425,9 +425,18 @@ def figure_f2(summary: pd.DataFrame, manip: dict) -> Figure:
     ax.set_xticklabels([f"{x:+.2f}\n(false)" if np.isclose(x, -0.20) else f"{x:+.2f}" for x in xs])
     ax.set_xlabel("Stated average effect in prompt")
     ax.set_ylabel("Implied average effect after edit")
+    if "false_moved_toward_seeds" in manip:
+        false_line = (
+            f"with false -0.20 stated, the edit moves toward it in "
+            f"{manip['false_moved_toward_seeds']}/{manip['n_false_seeds']} seeds"
+        )
+    else:
+        false_line = (
+            f"closer to false -0.20 than to the truth in "
+            f"{manip['false_followed_seeds']}/{manip['n_false_seeds']} seeds"
+        )
     ax.set_title(
-        f"A. Implied ATE tracks stated value (slope = {manip['slope']:.2f});\n"
-        f"follows false -0.20 in {manip['false_followed_seeds']}/{manip['n_false_seeds']} seeds",
+        f"A. Implied ATE against stated value (slope = {manip['slope']:.2f});\n{false_line}",
         loc="left",
     )
     ax.legend(loc="upper left", fontsize=8.5)
@@ -466,13 +475,21 @@ def figure_f2(summary: pd.DataFrame, manip: dict) -> Figure:
     ax2.set_xticklabels([f"{x:+.2f}\n(false)" if np.isclose(x, -0.20) else f"{x:+.2f}" for x in xs])
     ax2.set_xlabel("Stated average effect in prompt")
     ax2.set_ylabel("Policy regret in S2")
+    best = float(agg_reg.loc[agg_reg["regret"].idxmin(), "stated"])
     ax2.set_title(
-        "B. Policy regret across stated values\n(true effect is +0.08)",
+        f"B. Mean regret is lowest when {best:+.2f} is stated\n(true effect is +0.08)",
         loc="left",
     )
-    ax2.legend(loc="upper right", fontsize=8.5)
+    ax2.legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=3, fontsize=8.5)
+    headline = (
+        f"The edited model's effect moves with the stated number, true or false "
+        f"(slope {manip['slope']:.2f})"
+        if manip["slope"] >= 0.5
+        else "Manipulation test: the edited model's effect does not follow the stated number "
+        f"(slope {manip['slope']:.2f})"
+    )
     fig.suptitle(
-        "Manipulation test: does the weight edit follow the stated number, even when false?",
+        headline,
         x=0.125,
         ha="left",
         fontsize=12,
@@ -489,9 +506,10 @@ def figure_f3(summary: pd.DataFrame, llm_summary: pd.DataFrame) -> Figure:
     fig, axes = plt.subplots(1, ncols, figsize=(5.8 * ncols, 4.0), squeeze=False)
     fig.subplots_adjust(wspace=0.28, top=0.80)
 
-    panels = [("S2", "main", ["K1", "K2"], "A. Constant bias (S2): K1 vs K2")]
+    panels = [("S2", "main", ["K1", "K2"], "A. Constant bias (S2)")]
     if has_s3:
-        panels.append(("S3", "s3", ["K2", "K3"], "B. Varying bias (S3): K2 vs K3"))
+        panels.append(("S3", "s3", ["K2", "K3"], "B. Varying bias (S3)"))
+    verdicts = []
 
     for ax, (scenario, block, levels, title) in zip(axes[0], panels, strict=True):
         b0 = float(pick(summary, scenario, "B0")["regret_mean"])
@@ -550,11 +568,20 @@ def figure_f3(summary: pd.DataFrame, llm_summary: pd.DataFrame) -> Figure:
         ax.set_ylim(-0.004, top * 1.10)
         ax.set_xlabel("Knowledge level")
         ax.set_ylabel("Policy regret")
+        if len(llm_means) == len(levels):
+            coarse, fine = llm_means
+            title += f": LLM regret {coarse:.3f} with {levels[0]}, {fine:.3f} with {levels[1]}"
+            # "Helps" only if the finer level cuts the mean regret by at least a fifth.
+            helps = fine < 0.8 * coarse
+            verdicts.append(
+                f"{levels[1]} {'lowers' if helps else 'does not lower'} mean LLM regret "
+                f"against {levels[0]} in {scenario}"
+            )
         ax.set_title(title, loc="left")
-        ax.legend(loc="lower left", fontsize=8.5)
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=3, fontsize=8.5)
 
     fig.suptitle(
-        "Policy regret by granularity of external causal knowledge",
+        "; ".join(verdicts) or "Policy regret by granularity of external causal knowledge",
         x=0.125,
         ha="left",
         fontsize=12,
@@ -697,12 +724,18 @@ def figure_f6(summary: pd.DataFrame, llm_summary: pd.DataFrame) -> Figure:
     ax.minorticks_off()
     ax.set_xlabel("Target architecture (number of parameters)")
     ax.set_ylabel("Policy regret in S2")
-    ax.set_title(
-        "Target ladder: how weight-editing regret scales with model size and depth",
-        loc="left",
-        fontweight="bold",
-    )
-    ax.legend(loc="lower right", fontsize=8.5)
+    deep = [y for x, y in zip(llm_xs, llm_ys, strict=True) if x > 97]
+    if deep and min(deep) >= 0.8 * treat:
+        headline = (
+            'On two-layer targets the LLM edit is no better than "treat everyone";\n'
+            "numerical optimization (B3) and the output shift (B7) do not degrade"
+        )
+    elif deep:
+        headline = "Target ladder: LLM, B3 and B7 regret from 6 to 4,545 parameters"
+    else:
+        headline = "Target ladder: B3 and B7 regret from 6 to 4,545 parameters"
+    ax.set_title(headline, loc="left", fontweight="bold")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.24), ncol=3, fontsize=8.5)
     return fig
 
 
@@ -764,10 +797,14 @@ def figure_f7(summary: pd.DataFrame, llm_summary: pd.DataFrame) -> Figure:
         ax.set_xlim(-0.6, len(categories) - 0.4)
         ax.set_ylim(-0.004, 0.148)
         ax.set_title(title, loc="left")
-        ax.legend(loc="upper left", fontsize=8.5)
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.2), ncol=2, fontsize=8.5)
     axes[0].set_ylabel("Policy regret")
+    shift_s2 = float(pick(summary, "S2", "B7", "K2")["regret_mean"])
+    shift_s3 = float(pick(summary, "S3", "B7", "K2")["regret_mean"])
+    b3_k3 = float(pick(summary, "S3", "B3", "K3")["regret_mean"])
     fig.suptitle(
-        "Average (K2) vs subgroup (K3) knowledge under constant (S2) and varying (S3) bias",
+        f"When bias varies (S3) the average-effect shift B7 goes from {shift_s2:.3f} to "
+        f"{shift_s3:.3f}; subgroup knowledge brings B3 to {b3_k3:.3f}",
         x=0.125,
         ha="left",
         fontsize=11.5,

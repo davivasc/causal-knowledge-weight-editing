@@ -70,9 +70,13 @@ b3:
 b5:
   draws: 20              # random edits per seed
 
+# The logged runs were made by agent-mediated calls replayed through
+# scripts/harness_step.py, not by LLMEditor. Under that route `model` and `effort` are
+# labels written to the log (no API confirms them) and the two limits below are not
+# enforced. See the PLAN.md changelog (2026-11-17).
 editor:
   model: gemini-4-argon
-  effort: medium                 # reasoning effort
+  effort: medium                 # reasoning effort (as labelled; PLAN.md's table says high)
   max_output_tokens: 64000       # per request, thinking included
   time_limit_seconds: 1500       # per request; a request over it is cut and logged as time_limit
   max_evaluations: 10            # condition B: calls to the evaluate tool

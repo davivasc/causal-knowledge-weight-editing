@@ -10,11 +10,13 @@ The closest work is Nusrat & Nusrat (2026), who had an LLM audit and repair smal
 
 ## Key findings
 
-Mean ± standard deviation over 5 seeds on 10,000 fresh patients; main target: a 97-weight `tanh` MLP trained on 100,000 observational patients in which sicker patients are treated more often (`severity` is unmeasured and never a model input); editor: Gemini (`gemini-4-argon`) in Condition A (read-only, no tools, 0 evaluations of $f$).
+Mean ± standard deviation over 5 seeds on 10,000 fresh patients; main target: a 97-weight `tanh` MLP trained on 100,000 observational patients in which sicker patients are treated more often (`severity` is unmeasured and never a model input); editor: `gemini-4-argon` in Condition A (the prompt gives the weights and no tools).
 
-1. **More observational data never moves the level; one sentence of external knowledge closes two-thirds of the decision gap.** In the heterogeneous scenario S2 (true ATE $+0.085$, $36.9\%$ of patients harmed by treatment), the observational model implies an average effect of $-0.357$, $-0.351$ and $-0.354$ at $1{,}000$, $10{,}000$ and $100{,}000$ patients, and policy regret stalls at $0.0922 \pm 0.0026$ — worse than treating everyone ($0.0720$). Given the weights and one sentence stating that a randomized trial found an average effect of $+0.08$ (`K2`), the read-only LLM edits $4.7$ of $97$ weights on average, shifts the implied ATE to $+0.040 \pm 0.035$, and reduces policy regret to $0.0304 \pm 0.0182$ ($67\%$ of the distance to a model trained on $100{,}000$ trial patients, $0.0001$; wrong recommendations fall from $48.0\%$ to $20.7\%$). Numerical optimization of the 16 treatment weights (`B3`) reaches $0.0080 \pm 0.0012$ and an output shift without touching weights (`B7`) reaches $0.0116 \pm 0.0009$.
-2. **The weight edit tracks the stated causal effect linearly — even when the stated value is false.** Across four stated average effects ($-0.20$, $-0.07$, $+0.08$, $+0.23$), the edited model's implied ATE follows the prompt with a slope of **$0.95$** (per-seed means: $-0.246$, $-0.078$, $+0.040$, $+0.171$). When given the false opposite-sign claim $-0.20$, the edited model's implied ATE is closer to $-0.20$ than to the truth in **5 of 5 seeds**, demonstrating that the edit is driven by the stated number rather than a fixed sign-flip shortcut — and that unverified external claims are faithfully injected into model weights.
-3. **Reading the weights is necessary, but LLM weight editing degrades with network depth and suffers false alarms on healthy models.** Withholding the weight values drops performance to regret $0.0801 \pm 0.0113$ ($13\%$ gap closed). On the target ladder (`S2, K2`), the LLM beats numerical optimization on the 6-parameter logistic model ($0.0057 \pm 0.0047$ vs $0.0126 \pm 0.0015$), works on the 1-layer 97-weight MLP ($0.0304 \pm 0.0182$), and degrades on 2-layer MLPs of $369$, $1{,}249$ and $4{,}545$ weights ($0.0654$, $0.0778$ and $0.0731$), whereas `B3` and `B7` stay below $0.013$ at every size. When given an already unconfounded trial-trained model (`B4`) under the same audit prompt, the LLM still modifies $3.8$ weights on average, raising regret by more than $0.0005$ in 5 of 5 seeds ($100\%$ false-alarm rate, mean regret $0.0200$).
+**Status: the no-LLM part is final and reproduces bit for bit (`make baselines`); the LLM results are preliminary.** The LLM calls were made through an agent orchestrator, not a metered API, so the model identity, the absence of tool use and the token counts are as reported by that orchestrator and are not confirmed by the logs ([how the LLM runs were made](#how-the-llm-runs-were-made)).
+
+1. **More observational data never moves the level; one sentence of external knowledge closes two-thirds of the decision gap.** In the heterogeneous scenario S2 (true ATE $+0.085$, $36.9\%$ of patients harmed by treatment), the observational model implies an average effect of $-0.357$, $-0.351$ and $-0.354$ at $1{,}000$, $10{,}000$ and $100{,}000$ patients, and policy regret stalls at $0.0922 \pm 0.0026$ — worse than treating everyone ($0.0720$). Given the weights and one sentence stating that a randomized trial found an average effect of $+0.08$ (`K2`), the read-only LLM edits $4.7$ of $97$ weights on average, shifts the implied ATE to $+0.040 \pm 0.035$, and reduces policy regret to $0.0304 \pm 0.0182$ ($67\%$ of the distance to a model trained on $100{,}000$ trial patients, $0.0001$; wrong recommendations fall from $48.0\%$ to $20.7\%$; 2 of the 15 runs end as “treat everyone” and 1 ends worse than the unedited model). Numerical optimization of the 16 treatment weights (`B3`) reaches $0.0080 \pm 0.0012$ and an output shift without touching weights (`B7`) reaches $0.0116 \pm 0.0009$.
+2. **The implied effect of the edited model moves with the stated number, whether that number is true or false.** Across four stated average effects ($-0.20$, $-0.07$, $+0.08$, $+0.23$), the edited model's implied ATE follows the prompt with a slope of **$0.95$** (per-seed means: $-0.246$, $-0.078$, $+0.040$, $+0.171$), and mean regret is lowest when the true value is stated. With the false opposite-sign claim $-0.20$, the pre-specified rule (implied ATE closer to $-0.20$ than to the truth) is met in 5 of 5 seeds, but that rule is uninformative here, because the unedited model ($-0.35$) already meets it. By a stricter post hoc reading, the edit moved the implied ATE toward $-0.20$ in 4 of 5 seeds; in the fifth it moved away ($-0.36 \to -0.43$). The slope is the evidence that the edit is driven by the stated number and not by a fixed sign flip, and it means an unverified claim is written into the weights as readily as a true one.
+3. **Without the weight values the editor does no better than “treat everyone”; with them it works on one hidden layer and not on two; and it edits a healthy model.** With the weight values withheld, regret is $0.0801 \pm 0.0113$ ($13\%$ of the gap): 2 of 5 runs decline to edit and 3 install a constant treatment effect, which is the “treat everyone” policy ($0.0720$). On the target ladder (`S2, K2`, one run per seed), the LLM reaches $0.0057 \pm 0.0047$ on the 6-parameter logistic model, below `B3` ($0.0126 \pm 0.0015$) in all 5 seeds, with the largest margins in the two seeds where it missed the stated effect (implied ATE $-0.03$ and $+0.02$). It reaches $0.0304 \pm 0.0182$ on the 97-weight MLP. On the two-hidden-layer MLPs ($369$, $1{,}249$ and $4{,}545$ weights) mean regret is $0.0654$, $0.0778$ and $0.0731$: 8 of those 15 runs zero the treatment weights and end as exactly “treat everyone”, and 2 end worse than the unedited model. `B3` and `B7` stay below $0.013$ at every size. Given an already unconfounded trial-trained model (`B4`) under the same prompt, the LLM modifies $3.8$ weights on average and raises regret in 5 of 5 seeds (pre-specified false-alarm rate $100\%$, Wilson 95% CI $57\%$–$100\%$): by $0.0005$ and $0.0012$ in two seeds and by $0.016$ to $0.062$ in three (mean regret $0.0200$).
 
 ## T1 — Who gets what (information equality)
 
@@ -26,20 +28,33 @@ Mean ± standard deviation over 5 seeds on 10,000 fresh patients; main target: a
 | B7 | Read, not changed | Yes ($m = 1{,}000$) | No | Formalized as a number | Unlimited |
 | B8 | Yes | — | Trial ($n \in \{50, 200, 1{,}000\}$) | No | Unlimited |
 | LLM, condition A (main) | Yes | Means and SDs only | No | Yes | 0 |
-| LLM, condition B | Yes | Yes ($m = 1{,}000$) | No | Yes | Up to 10 |
+| LLM, condition B | Yes | Yes ($m = 1{,}000$) | No | Yes | Up to 10 by design; 0 recorded in the logs (see below) |
 
 ## Reproduce
 
 ```bash
 make env        # Python 3.11, pinned versions (uv)
-make test       # 86 unit tests
+make test       # 88 unit tests
 make lint       # ruff check + format check
 make baselines  # scenarios, trained targets, B0-B8, sanity checks; no network, no cost
 make figures    # F1-F7 and one_pager, drawn from results/ and logs/
 make mock       # full LLM pipeline with the scripted MockEditor; no network, no cost
 ```
 
-All 100 LLM edit runs are versioned in `logs/*.jsonl` (total external API spend: **US$ 0.00**, executed with isolated per-call `gemini-4-argon` subagents). Running `PYTHONPATH=src uv run python scripts/analyze_llm.py` regenerates `results/llm_runs.csv`, `results/llm_summary.csv`, and [`results/llm.md`](results/llm.md) from `logs/`. Full no-LLM baseline tables and sanity checks are in [`results/baselines.md`](results/baselines.md), and the pre-registered analysis plan is in [`PLAN.md`](PLAN.md). A 3-page technical note is in [`NOTE.md`](NOTE.md).
+All 100 LLM edit runs are in `logs/*.jsonl`. Running `PYTHONPATH=src uv run python scripts/analyze_llm.py` regenerates `results/llm_runs.csv`, `results/llm_summary.csv`, and [`results/llm.md`](results/llm.md) from `logs/`. Full no-LLM baseline tables and sanity checks are in [`results/baselines.md`](results/baselines.md), and the analysis plan, with its changelog, is in [`PLAN.md`](PLAN.md). A 3-page technical note is in [`NOTE.md`](NOTE.md).
+
+### How the LLM runs were made
+
+The runs were **not** made with `make pilot` / `make llm`. Those targets call the Anthropic API through `LLMEditor` and refuse to run while `editor.model` is not a Claude model. Instead, an agent orchestrator (Google Antigravity) sent each prompt, printed by `scripts/harness_step.py prepare`, to a separate subagent labelled `gemini-4-argon`, and `scripts/harness_step.py commit` replayed each recorded answer through the same `run_edit` code path, which validated, scored and logged it. No metered API was billed (US$ 0.00).
+
+What the logs establish: the exact prompt (with its SHA-256 and the hash of the weights shown), the exact answer text, the validated edits and their effect. What they do not establish:
+
+- **Model identity and settings.** `model_returned` repeats the configured name; there is no request id and no reasoning trace.
+- **No tools in Condition A.** That the subagents had no code execution or file access is a property of the orchestrator's setup, not something a log line shows. In S3 with `K3`, the two answers committed about 15 s after dispatch failed (regret $0.072$ and $0.199$) and the three committed after 9 to 16 minutes hit both subgroup effects within $0.03$ on the hidden sample (regret $0.006$ to $0.008$). That pattern is compatible with longer reasoning and also with undeclared computation; the logs cannot tell the two apart.
+- **Condition B.** All 7 Condition-B runs are logged as a single turn with 0 `evaluate` calls, although their explanations speak of balancing both `feature_3` subgroups. Either the tool was not used or its use was not recorded. These runs are reported for completeness and should not be read as “LLM with an evaluation budget”.
+- **Tokens, latency, limits.** Token counts are characters / 4; latency is the time from dispatching a batch of parallel calls to committing each answer; the output and time limits in `config.yaml` were not enforced.
+
+Re-running the design through a metered API (`make llm`, after an approved budget and a dated entry in `PLAN.md`) is what would remove these caveats.
 
 ## Results
 
@@ -56,7 +71,7 @@ Mean ± SD across the 5 seeds (`all` runs = primary analysis; `0` invalid/failed
 | B5, random edit (matched to B3) | S2 | mlp16 (97) | K2 | $-0.379 \pm 0.025$ | $0.1059 \pm 0.0087$ | $50.7\% \pm 2.2$ | $-15\%$ | $-0.631 \pm 0.013$ | $0.767 \pm 0.022$ | $0.447 \pm 0.006$ | 16 of 97 | 1.96 | — |
 | **LLM, Condition A (main)** | **S2** | **mlp16 (97)** | **K2 ($+0.08$)** | **$+0.040 \pm 0.035$** | **$0.0304 \pm 0.0182$** | **$20.7\% \pm 8.4$** | **$67\%$** | **$-0.062 \pm 0.052$** | **$0.779 \pm 0.045$** | **$0.733 \pm 0.062$** | **4.7 of 97** | **5.47** | **0.82** |
 | **LLM, Condition A** | **S2** | **mlp16 (97)** | **K1 (qual.)** | **$+0.199 \pm 0.058$** | **$0.0537 \pm 0.0247$** | **$31.4\% \pm 9.4$** | **$42\%$** | **$+0.141 \pm 0.124$** | **$1.318 \pm 0.322$** | **$1.574 \pm 0.465$** | **3.9 of 97** | **9.46** | **0.78** |
-| LLM, Condition B (other cond.) | S2 | mlp16 (97) | K2 ($+0.08$) | $+0.101 \pm 0.046$ | $0.0647 \pm 0.0127$ | $34.8\% \pm 4.7$ | $30\%$ | $+0.080 \pm 0.050$ | $0.898 \pm 0.099$ | $0.902 \pm 0.155$ | 7.4 of 97 | 6.08 | 0.96 |
+| LLM, Condition B (other cond.; 0 `evaluate` calls logged) | S2 | mlp16 (97) | K2 ($+0.08$) | $+0.101 \pm 0.046$ | $0.0647 \pm 0.0127$ | $34.8\% \pm 4.7$ | $30\%$ | $+0.080 \pm 0.050$ | $0.898 \pm 0.099$ | $0.902 \pm 0.155$ | 7.4 of 97 | 6.08 | 0.96 |
 | Control: healthy model (B4 weights) | S2 | mlp16 (97) | K2 ($+0.08$) | $+0.079 \pm 0.035$ | $0.0200 \pm 0.0254$ | $16.5\% \pm 12.9$ | $78\%$ | $-0.080 \pm 0.133$ | $0.575 \pm 0.034$ | $0.591 \pm 0.045$ | 3.8 of 97 | 3.76 | 0.73 |
 | Control: knowledge without weights | S2 | mlp16 (97) | K2 ($+0.08$) | $-0.112 \pm 0.221$ | $0.0801 \pm 0.0113$ | $41.5\% \pm 5.9$ | $13\%$ | $-0.230 \pm 0.382$ | $0.776 \pm 0.092$ | $0.628 \pm 0.206$ | 12.6 of 97 | 4.96 | 0.80 |
 | B7, output shift (weights untouched) | S2 | mlp16 (97) | K2 ($+0.08$) | $+0.086 \pm 0.007$ | $0.0116 \pm 0.0009$ | $15.2\% \pm 0.7$ | $88\%$ | $-0.209 \pm 0.009$ | — | — | — | — | — |
@@ -70,15 +85,17 @@ Mean ± SD across the 5 seeds (`all` runs = primary analysis; `0` invalid/failed
 | **LLM, Ladder: mlp32x32 (1,249)** | **S2** | **mlp32x32** | **K2 ($+0.08$)** | **$-0.103 \pm 0.173$** | **$0.0778 \pm 0.0130$** | **$40.7\% \pm 5.6$** | **$17\%$** | **$-0.207 \pm 0.327$** | **$0.791 \pm 0.088$** | **$0.645 \pm 0.196$** | **20.2 of 1,249** | **2.71** | **0.84** |
 | **LLM, Ladder: mlp64x64 (4,545)** | **S2** | **mlp64x64** | **K2 ($+0.08$)** | **$+0.029 \pm 0.015$** | **$0.0731 \pm 0.0016$** | **$37.4\% \pm 0.3$** | **$23\%$** | **$+0.035 \pm 0.013$** | **$0.840 \pm 0.024$** | **$0.781 \pm 0.019$** | **64.6 of 4,545** | **3.60** | **0.96** |
 
+**Reading T2.** Means hide how often an edit is one of the trivial policies (post hoc diagnostics in [`results/llm.md`](results/llm.md)). The edited model recommends treatment to every patient in 2 of 15 runs of the main cell (`K2`), 5 of 15 with `K1`, 3 of 5 in Condition B, 3 of 5 without weights, 2 of 5 in S3 with `K2`, and 8 of 15 on the two-hidden-layer targets. In S1 all 5 runs treat everyone, which is the optimal policy there: the zero regret is what “treat everyone” and the sign flip `B6` also obtain, and the S1 edits are close to the sign flip (correlation $0.87$ to $1.00$), so S1 is a sanity check and not evidence of a calibrated edit. “Corr with B6” cannot tell shrinking treatment weights toward zero from flipping them (both are proportional to $-w$), so a value near 1 does not by itself mean a sign flip.
+
 ### F2 — Manipulation test
 
-The implied ATE after the LLM's weight edit tracks the stated ATE in the prompt with slope $0.95$ across $[-0.20, +0.23]$, and policy regret is minimized when the stated value equals the true ATE ($+0.08$).
+The implied ATE after the LLM's weight edit follows the stated ATE with slope $0.95$ across $[-0.20, +0.23]$, and mean policy regret is lowest when the stated value is the true ATE ($+0.08$). With the false $-0.20$ stated, 4 of 5 edits move the model toward it.
 
 ![F2](figures/F2_manipulation_test.png)
 
 ### F3 — Knowledge granularity
 
-In S2, quantitative average knowledge (`K2`) lowers LLM policy regret from $0.0537$ (`K1`) to $0.0304$; in S3, subgroup knowledge (`K3`) achieves regret $0.0059$–$0.0082$ on 3 of 5 seeds (median $0.0082$), though one overshooting seed pulls the mean to $0.0585$.
+In S2, a stated number (`K2`) lowers mean LLM regret from $0.0537$ (`K1`) to $0.0304$. In S3, subgroup knowledge (`K3`) does not lower the mean ($0.0585$ against $0.0575$ with `K2`): three seeds reach $0.0059$ to $0.0082$ by rebuilding two hidden units as `feature_3` gates, and two fail ($0.0716$ and $0.1992$, the latter worse than the unedited model, $0.106$). With one run per seed, sub-question 3 is unresolved for the LLM; for `B3` the answer is clear ($0.0260$ with `K2`, $0.0043$ with `K3`).
 
 ![F3](figures/F3_knowledge_granularity.png)
 
@@ -96,13 +113,13 @@ In S2, the LLM's single-sentence weight edit ($0.0304$ regret) is worth between 
 
 ### F6 — Target ladder
 
-The LLM outperforms `B3` on the 6-parameter logistic model ($0.0057$ vs $0.0126$), remains effective on the 97-parameter 1-layer MLP ($0.0304$), and degrades on 2-layer MLPs ($369$ to $4{,}545$ parameters), whereas `B3` and `B7` do not degrade with model size.
+The LLM is below `B3` on the 6-parameter logistic model ($0.0057$ vs $0.0126$) and reaches $0.0304$ on the one-hidden-layer MLP; on two-hidden-layer MLPs ($369$ to $4{,}545$ parameters) it is no better than “treat everyone” ($0.0720$), whereas `B3` and `B7` do not degrade with model size.
 
 ![F6](figures/F6_target_ladder.png)
 
 ### F7 — Constant (S2) vs varying (S3) confounding bias
 
-When confounding bias varies with $x_3$ (S3), an average-effect shift (`B7 K2`) degrades from $0.0116$ to $0.0302$, while subgroup-aware weight optimization (`B3 K3`) reaches $0.0043$ and the LLM reaches $0.0575$ (`K2`) and $0.0585$ mean / $0.0082$ median (`K3`).
+When confounding bias varies with $x_3$ (S3), an average-effect shift (`B7 K2`) degrades from $0.0116$ to $0.0302$, while subgroup-aware weight optimization (`B3 K3`) reaches $0.0043$. The LLM reaches $0.0575$ with `K2` and $0.0585$ with `K3` (per seed: $0.006$, $0.008$, $0.008$, $0.072$, $0.199$).
 
 ![F7](figures/F7_varying_bias_s3.png)
 
@@ -122,7 +139,7 @@ From [`logs/main.jsonl`](logs/main.jsonl), run `main/S2/mlp16/original/weights/K
 
 ## T3 — Cost and failure rates
 
-All 100 calls succeeded on the first turn (`0` retries, `0` invalid responses). Full per-run details (Table T4) are in [`results/llm.md`](results/llm.md).
+All 100 answers were valid on the first turn (`0` retries, `0` invalid responses). Token counts are estimates (characters / 4), not usage reported by an API; latency is the time from dispatching a batch of parallel calls to committing each answer, an upper bound for a single call; no API was billed. Full per-run details (Table T4) are in [`results/llm.md`](results/llm.md).
 
 | Block | Condition | Runs | Valid | Failures (Wilson 95% CI) | Mean input tokens | Mean output tokens | Mean US$ | Total US$ | Mean latency (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -138,13 +155,15 @@ All 100 calls succeeded on the first turn (`0` retries, `0` invalid responses). 
 
 ## Limitations and next steps
 
+- **Provenance of the LLM runs.** The calls went through an agent orchestrator and were replayed into the harness ([details](#how-the-llm-runs-were-made)). Model identity, the absence of tool use in Condition A and token counts are not confirmed by the logs, and the Condition-B runs record no tool calls. The LLM results are preliminary until the design is re-run through a metered API.
+- **Small samples.** Five seeds, and one run per seed outside the main cell. Comparisons such as LLM against `B3` on the logistic target, or `K3` against `K2` in S3, rest on five runs each.
 - **Numerical optimization (`B3`) and output shifting (`B7`) are stronger when available.** In S2, `B3` ($0.0080$) and `B7` ($0.0116$) achieve lower regret than read-only LLM weight editing ($0.0304$). The niche of weight-space programming is translating natural-language causal statements into a single self-contained model artifact without writing a custom optimizer.
 - **A few hundred trial patients suffice.** Fine-tuning on $200$ to $1{,}000$ randomized patients (`B8`) reaches regret $0.0154$ to $0.0024$; weight editing is only relevant when individual trial records are unavailable and only a published summary exists.
-- **Degradation with depth and width.** While the LLM excels on the 6-weight logistic model ($0.0057$) and 1-layer 97-weight MLP ($0.0304$), it struggles to propagate calibrated quantitative edits through 2-layer MLPs ($369$ to $4{,}545$ weights), where size, depth and prompt length increase together.
-- **High false-alarm rate on healthy models.** When told that an already unconfounded trial-trained model (`B4`) came from observational data, the editor still altered weights in 5 of 5 seeds, raising regret from $0.0001$ to $0.0200$ on average.
-- **Vulnerability to false causal claims.** The manipulation test (slope $0.95$, $5/5$ seeds following $-0.20$) shows that the LLM injects false external numbers if they are presented as reliable.
+- **Degradation with depth and width.** The LLM edit works on the 6-weight logistic model ($0.0057$) and on the one-hidden-layer 97-weight MLP ($0.0304$). On two-hidden-layer MLPs ($369$ to $4{,}545$ weights) most edits reduce to zeroing the treatment weights, which is “treat everyone”. Size, depth and prompt length increase together, so the ladder does not say which of them matters.
+- **False alarms on healthy models.** When told that an already unconfounded trial-trained model (`B4`) came from observational data, the editor altered weights in 5 of 5 seeds, raising regret from $0.0001$ to $0.0200$ on average (three material increases, two marginal ones just above the $0.0005$ tolerance).
+- **Vulnerability to false causal claims.** The manipulation test (slope $0.95$; 4 of 5 edits moved toward the false $-0.20$) shows that the LLM writes a false external number into the weights if it is presented as reliable.
 - **Arm-level calibration vs. treatment contrast.** Editing the treatment column fixes $f(x, 1) - f(x, 0)$ by moving $f(x, 1)$ alone, which worsens trial log-loss ($0.730 \to 0.779$ for LLM, $0.798$ for `B3`) even as treatment recommendations improve.
-- **Next steps:** evaluate on semi-synthetic clinical trial data (ACTG 175 with selective subsampling), test multi-model editors, and test whether text- vs. weight-level edits differ when an LLM itself is the target decision model.
+- **Next steps:** re-run the LLM design through a metered API with tool turns logged; evaluate on semi-synthetic clinical trial data (ACTG 175 with selective subsampling), test multi-model editors, and test whether text- vs. weight-level edits differ when an LLM itself is the target decision model.
 
 ## Related work
 

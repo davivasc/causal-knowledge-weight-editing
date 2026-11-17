@@ -41,6 +41,9 @@ mock:
 
 # The only targets that spend money. They refuse to run unless the call and dollar
 # ceilings in config.yaml are set (approved budget), and stop at the ceilings.
+# They call the Anthropic API through LLMEditor, so they also refuse while editor.model
+# is not a Claude model. The logged runs (editor.model: gemini-4-argon) were NOT made
+# with these targets but through scripts/harness_step.py; see README.
 pilot:
 	$(RUN) python scripts/run_llm.py --block pilot
 	$(RUN) python scripts/analyze_llm.py

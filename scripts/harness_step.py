@@ -1,4 +1,19 @@
-"""Helper CLI for bridging workflow subagents with the exact run_edit harness in src/causal_edit."""
+"""Helper CLI for bridging workflow subagents with the exact run_edit harness in src/causal_edit.
+
+This is how the 100 logged runs were made: `prepare` printed the prompts, an agent
+orchestrator sent each prompt to a separate subagent, and `commit` replayed the recorded
+answer through `run_edit`, which validated, scored and logged it. What the log can and
+cannot vouch for under this route:
+
+  - prompt, answer, edits, validation and implied effects are exact;
+  - `model` / `model_returned` are the configured name, not a string returned by an API,
+    and there is no request id;
+  - token counts are estimates (characters / 4) unless the orchestrator supplied them;
+  - latency is whatever the orchestrator reported (here: time since the batch was sent);
+  - output and time limits are not enforced, and reasoning is not captured;
+  - condition B is only logged faithfully if the orchestrator records every tool turn
+    in the turns file (it did not: see the PLAN.md changelog).
+"""
 
 from __future__ import annotations
 
@@ -65,6 +80,7 @@ class ReplayEditor:
         self.cursor = 0
         self.settings = {
             "sdk": "antigravity-workflow-subagent",
+            "usage": "tokens estimated as characters / 4 unless reported in the turn",
             "effort": effort,
             "max_output_tokens": max_output_tokens,
             "time_limit_seconds": time_limit,
@@ -177,7 +193,10 @@ def cmd_commit(args) -> None:
         max_evaluations=editor_cfg["max_evaluations"],
     )
     log = CallLog(ROOT / "logs" / f"{args.block}.jsonl")
-    budget = Budget(max_calls=10**9, max_usd=1e9)
+    # Same ceilings as scripts/run_llm.py, counted over every log: a replayed run is a call.
+    budget = Budget.from_logs(
+        editor_cfg["max_calls"], editor_cfg["max_usd"], sorted((ROOT / "logs").glob("*.jsonl"))
+    )
     record = run_edit(task, params, x_sample, editor, budget, log, settings)
     print(
         json.dumps(

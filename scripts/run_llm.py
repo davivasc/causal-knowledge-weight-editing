@@ -101,6 +101,13 @@ def main() -> None:
         sys.exit(
             "Refused: set editor.max_calls and editor.max_usd in config.yaml (approved budget)."
         )
+    if not args.mock and not str(editor_cfg["model"]).startswith("claude"):
+        sys.exit(
+            f"Refused: LLMEditor talks to the Anthropic API and editor.model is "
+            f"{editor_cfg['model']!r}. The logged runs with that model were made through "
+            "scripts/harness_step.py (see README, 'How the LLM runs were made'). To run this "
+            "script, set editor.model to a Claude model and record the change in PLAN.md."
+        )
 
     editor = (
         MockEditor(args.mock)

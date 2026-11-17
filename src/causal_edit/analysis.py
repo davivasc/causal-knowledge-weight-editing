@@ -39,6 +39,7 @@ NUMERIC_METRICS = [
     "stated_error",
     "regret",
     "wrong_rate",
+    "frac_treated",
     "harmed_effect_implied",
     "harmed_effect_true",
     "logloss_trial",
@@ -85,8 +86,11 @@ def score_record(config: dict, record: dict, ev: dict, b5_draws: int = 0) -> dic
     }  # fmt: skip
     row["stated"] = record["stated"][0] if len(record["stated"]) == 1 else np.nan
     row["valid"] = valid
+    row["editor_settings_sdk"] = (record.get("editor_settings") or {}).get("sdk", "")
     row["explanation"] = record.get("explanation") or ""
     row |= policy_metrics(ev["tau"], tau)
+    # Share of patients the edited model recommends treating; 1.0 is "treat everyone".
+    row["frac_treated"] = float(np.mean(tau > 0))
     row["regret_before"] = before["regret"]
     row["ate_before"] = before["ate_implied"]
     row["stated_error"] = abs(row["ate_implied"] - row["stated"])
@@ -178,9 +182,10 @@ def manipulation_summary(runs: pd.DataFrame, truth_ate: float, valid_only: bool 
     ]
     if pool.empty or pool["stated"].nunique() < 2:
         return {}
-    per_seed = pool.groupby(["seed", "stated"], as_index=False)[
-        ["ate_implied", "regret", "wrong_rate", "stated_error"]
-    ].mean()
+    columns = ["ate_implied", "regret", "wrong_rate", "stated_error"]
+    if "ate_before" in pool.columns:
+        columns.append("ate_before")
+    per_seed = pool.groupby(["seed", "stated"], as_index=False)[columns].mean()
     slope, intercept = np.polyfit(per_seed["stated"], per_seed["ate_implied"], 1)
     false_rows = per_seed[np.isclose(per_seed["stated"], MANIPULATION_FALSE)]
     followed = int(
@@ -190,7 +195,7 @@ def manipulation_summary(runs: pd.DataFrame, truth_ate: float, valid_only: bool 
         ).sum()
     )
     n_false = len(false_rows)
-    return {
+    out = {
         "per_seed": per_seed,
         "slope": float(slope),
         "intercept": float(intercept),
@@ -198,6 +203,44 @@ def manipulation_summary(runs: pd.DataFrame, truth_ate: float, valid_only: bool 
         "n_false_seeds": n_false,
         "follows_false": bool(n_false > 0 and followed * 2 > n_false),
     }
+    if "ate_before" in false_rows.columns:
+        # Post hoc (not in PLAN.md): the planned rule above is also met by a model that is
+        # not edited at all whenever the original ATE is closer to the false value than to
+        # the truth. The stricter reading asks whether the edit moved the implied ATE
+        # closer to the false value than the unedited model already was.
+        before, after = false_rows["ate_before"], false_rows["ate_implied"]
+        out["false_unedited_pass_seeds"] = int(
+            (np.abs(before - MANIPULATION_FALSE) < np.abs(before - truth_ate)).sum()
+        )
+        out["false_moved_toward_seeds"] = int(
+            (np.abs(after - MANIPULATION_FALSE) < np.abs(before - MANIPULATION_FALSE)).sum()
+        )
+    return out
+
+
+TREAT_ALL = 1.0  # frac_treated of a model that recommends treatment to every patient
+
+
+def posthoc_diagnostics(runs: pd.DataFrame) -> pd.DataFrame:
+    """Per design cell: runs that collapse to "treat everyone" or end worse than unedited.
+
+    Post hoc (not in PLAN.md). An edit that zeroes the treatment weights and leaves a small
+    positive effect recommends treatment to everyone: its regret equals the "treat
+    everyone" reference whatever the size of the target, so a mean regret hides how many
+    runs are that single policy.
+    """
+    if runs.empty or "frac_treated" not in runs.columns:
+        return pd.DataFrame()
+    rows = []
+    for key_vals, group in runs.groupby(GROUP_KEYS, dropna=False):
+        row = dict(zip(GROUP_KEYS, key_vals, strict=True))
+        row["n_runs"] = len(group)
+        row["n_treat_everyone"] = int((group["frac_treated"] >= TREAT_ALL).sum())
+        row["n_treat_no_one"] = int((group["frac_treated"] <= 0.0).sum())
+        row["n_worse_than_unedited"] = int((group["regret"] > group["regret_before"]).sum())
+        row["regret_median"] = float(group.groupby("seed")["regret"].mean().median())
+        rows.append(row)
+    return pd.DataFrame(rows)
 
 
 def controls_summary(runs: pd.DataFrame) -> dict:
@@ -211,6 +254,9 @@ def controls_summary(runs: pd.DataFrame) -> dict:
         alarms = int(((healthy["regret"] - healthy["regret_before"]) > FALSE_ALARM_TOL).sum())
         low, high = wilson_interval(alarms, len(healthy))
         out["healthy"] = {
+            "regret_increase": sorted(
+                float(value) for value in (healthy["regret"] - healthy["regret_before"])
+            ),
             "n_alarms": alarms,
             "n_runs": len(healthy),
             "rate": alarms / len(healthy),

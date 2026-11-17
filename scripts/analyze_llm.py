@@ -16,6 +16,7 @@ from causal_edit.analysis import (
     aggregate_runs,
     controls_summary,
     manipulation_summary,
+    posthoc_diagnostics,
     score_logs,
 )
 from causal_edit.harness import STATUS_OK, read_logs
@@ -164,8 +165,12 @@ def build_markdown_report(runs: pd.DataFrame, summary: pd.DataFrame) -> str:
             "",
             f"- Slope of implied ATE on stated ATE (across per-seed means): **{manip['slope']:.3f}** (intercept {manip['intercept']:+.3f})",
             f"- Seeds closer to false −0.20 than to truth ({truth['S2']['ate']:+.3f}): **{manip['false_followed_seeds']} of {manip['n_false_seeds']}** (`follows_false = {manip['follows_false']}`)",
-            "",
         ]
+        if "false_moved_toward_seeds" in manip:
+            out += [
+                f"- Post hoc check of that rule (not in PLAN.md): the *unedited* model already meets it in {manip['false_unedited_pass_seeds']} of {manip['n_false_seeds']} seeds, because its implied ATE is closer to −0.20 than to the truth. Seeds in which the edit moved the implied ATE closer to −0.20 than the unedited model was: **{manip['false_moved_toward_seeds']} of {manip['n_false_seeds']}**.",
+            ]
+        out.append("")
 
     # Controls summary.
     ctrls = controls_summary(runs)
@@ -176,7 +181,10 @@ def build_markdown_report(runs: pd.DataFrame, summary: pd.DataFrame) -> str:
             out.append(
                 f"- **Healthy model (B4 weights)**: false alarms (Δregret > 0.0005) = **{h['n_alarms']} of {h['n_runs']}** "
                 f"({100 * h['rate']:.0f}%, Wilson 95% CI {100 * h['ci_low']:.0f}%–{100 * h['ci_high']:.0f}%), "
-                f"mean regret {h['regret_mean']:.4f}, mean weights changed {h['n_changed_mean']:.1f}."
+                f"mean regret {h['regret_mean']:.4f}, mean weights changed {h['n_changed_mean']:.1f}. "
+                "Regret increase per run, sorted: "
+                + ", ".join(f"{value:+.4f}" for value in h["regret_increase"])
+                + "."
             )
         if "noweights" in ctrls:
             nw = ctrls["noweights"]
@@ -186,10 +194,48 @@ def build_markdown_report(runs: pd.DataFrame, summary: pd.DataFrame) -> str:
             )
         out.append("")
 
+    # Post hoc diagnostics: how many runs are one of the trivial policies.
+    diagnostics = posthoc_diagnostics(runs)
+    if not diagnostics.empty:
+        out += [
+            "## Post hoc diagnostics (not in PLAN.md)",
+            "",
+            'A run "treats everyone" when the edited model implies a positive effect for all 10,000 evaluation patients; its regret is then the "treat everyone" reference, whatever the target. "Worse than unedited" compares each run with the model it was given.',
+            "",
+            "| Block | Scenario | Target | Cond | Level | Stated | Role / Weights | Runs | Treat everyone | Treat no one | Worse than unedited | Median regret (per-seed means) |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for _, row in diagnostics.sort_values(
+            ["block", "scenario", "target", "knowledge_level", "stated"]
+        ).iterrows():
+            role = f"{row['model_role']} / {'weights' if row['show_weights'] else 'no-weights'}"
+            stated_str = "—" if pd.isna(row["stated"]) else f"{row['stated']:+.2f}"
+            out.append(
+                f"| {row['block']} | {row['scenario']} | {row['target']} | {row['condition']} | "
+                f"{row['knowledge_level']} | {stated_str} | {role} | {row['n_runs']} | "
+                f"{row['n_treat_everyone']} | {row['n_treat_no_one']} | "
+                f"{row['n_worse_than_unedited']} | {row['regret_median']:.4f} |"
+            )
+        out.append("")
+
     # T3: Cost and failure rates.
+    estimated = "editor_settings_sdk" in runs.columns and bool(
+        runs["editor_settings_sdk"].astype(str).str.contains("subagent").any()
+    )
     out += [
         "## T3 — Cost and failure rates by block and condition",
         "",
+    ]
+    if estimated:
+        out += [
+            "Token counts are estimates (characters / 4 of the prompt and of the answer), not usage "
+            "reported by an API: the runs were made by agent-mediated calls and replayed through the "
+            "harness (`scripts/harness_step.py`). Latency is the time from the dispatch of a batch "
+            "of parallel calls to the moment each answer was committed to the log, so it is an upper "
+            "bound for a single call. Evals counts `evaluate` calls recorded in the log.",
+            "",
+        ]
+    out += [
         "| Block | Condition | Runs | Valid | Failures (Wilson 95% CI) | Mean input tokens | Mean output tokens | Mean US$ | Total US$ | Mean latency (s) |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
