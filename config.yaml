@@ -1,0 +1,85 @@
+# Single source of truth for the study. Values marked FIXED are frozen in PLAN.md once approved.
+
+seeds: [0, 1, 2, 3, 4]
+
+# Outcome: y = 1{ severity*s + (base_effect + het_effect*x3)*t + x1*x1 + x2*x2 + noise_sd*eps > 0 }
+# Observational treatment: "constant" -> t ~ Bernoulli(sigmoid(strength * s))
+#                          "varying"  -> t ~ Bernoulli(sigmoid(strength * sigmoid(slope * x3) * s))
+scenarios:
+  S1:
+    base_effect: 1.0
+    het_effect: 0.0
+    propensity: constant
+    strength: 3.0
+  S2:  # main scenario; coefficients pending approval at M1
+    base_effect: 0.5
+    het_effect: 1.5
+    propensity: constant
+    strength: 3.0
+  S3:  # extension: bias varies with x3
+    base_effect: 0.5
+    het_effect: 1.5
+    propensity: varying
+    strength: 6.0
+    slope: 2.0
+
+outcome:
+  severity: -1.5
+  x1: 0.7
+  x2: -0.5
+  noise_sd: 0.5
+
+data:
+  n_obs: [1000, 10000, 100000]     # B1
+  n_trial: 100000                  # B4
+  n_finetune_obs: 10000            # B2
+  n_finetune_trial: [50, 200, 1000]  # B8
+  m_covariates: 1000               # unlabeled x sample (no t, no y) given to B3, B7, condition B
+  n_eval: 10000                    # fresh patients for regret
+  n_fit: 50000                     # fresh trial / observational sets for log-loss
+  n_population: 1000000            # draws behind the "published" trial effects
+  eval_seed: 20261116              # evaluation sets are shared by all seeds
+  mc_draws: 400                    # Monte Carlo draws per patient (cross-check of the exact effect)
+
+targets:  # the ladder; mlp16 is the main target
+  logistic: {kind: logistic}
+  mlp16: {kind: mlp, hidden: [16]}
+  mlp16x16: {kind: mlp, hidden: [16, 16]}
+  mlp32x32: {kind: mlp, hidden: [32, 32]}
+  mlp64x64: {kind: mlp, hidden: [64, 64]}
+main_target: mlp16
+
+training:
+  max_iter: 200          # sklearn MLPClassifier epochs; other settings are sklearn defaults
+
+finetune:  # B2 and B8: Adam from the original weights, early stopping on a held-out split
+  learning_rate: 0.001
+  batch_size: 200
+  max_epochs: 500
+  val_fraction: 0.2
+  patience: 20
+  alpha: 0.0001
+
+b3:
+  # Penalty on ||delta||^2. Rule: the largest value on the grid for which every numeric
+  # target is hit within `tolerance` on every seed (chosen without looking at regret).
+  penalty_grid: [0.01, 0.003, 0.001, 0.0003, 0.0001]
+  penalty: 0.0001        # chosen by the rule on results/b3_penalty.csv (M1); FIXED
+  tolerance: 0.01
+
+b5:
+  draws: 20              # random edits per seed
+
+editor:
+  model: gemini-4-argon
+  effort: medium                 # reasoning effort
+  max_output_tokens: 64000       # per request, thinking included
+  time_limit_seconds: 1500       # per request; a request over it is cut and logged as time_limit
+  max_evaluations: 10            # condition B: calls to the evaluate tool
+  price_input_per_mtok: 0.00     # executed via Antigravity Gemini subagents (no external API bill)
+  price_output_per_mtok: 0.00
+  order_seed: 20261116           # randomized order of the calls inside each block
+  main_condition: A              # "A" or "B": decided by the pilot rule in PLAN.md
+  # Ceilings over ALL logs in logs/. The harness refuses any call that could pass them.
+  max_calls: 100
+  max_usd: 100.0

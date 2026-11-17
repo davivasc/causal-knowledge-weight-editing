@@ -1,0 +1,47 @@
+[project]
+name = "causal-edit"
+version = "0.1.0"
+description = "When data cannot fix a model, can knowledge? Injecting causal knowledge into a confounded model by editing its weights."
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+license = { text = "MIT" }
+dependencies = [
+    "numpy==2.4.6",
+    "pandas==3.1.1",
+    "scipy==1.17.1",
+    "scikit-learn==1.9.1",
+    "matplotlib==3.11.2",
+    "pyyaml==6.0.3",
+    "anthropic==2.9.0",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "ruff==0.17.5"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/causal_edit"]
+
+[tool.uv]
+# The project is put on the path through PYTHONPATH=src (see Makefile) instead of an
+# editable install, as in the companion project.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "NPY"]
+
+[tool.ruff.lint.per-file-ignores]
+# Long table rows and sentences are kept on one line in the report scripts.
+"scripts/*" = ["E501"]

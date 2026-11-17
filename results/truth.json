@@ -1,0 +1,29 @@
+{
+  "S1": {
+    "recovery_untreated": 0.5000115746984218,
+    "recovery_treated": 0.7107505077346478,
+    "ate": 0.21073893303622604,
+    "frac_harmed": 0.0,
+    "effect_x3_pos": 0.21071345098172073,
+    "effect_x3_nonpos": 0.21076449594595478,
+    "treat_all_regret": 0.0
+  },
+  "S2": {
+    "recovery_untreated": 0.5000115746984218,
+    "recovery_treated": 0.5848985699920086,
+    "ate": 0.08488699529358683,
+    "frac_harmed": 0.369049,
+    "effect_x3_pos": 0.29974498609537475,
+    "effect_x3_nonpos": -0.13065274551507206,
+    "treat_all_regret": 0.0724486012882928
+  },
+  "S3": {
+    "recovery_untreated": 0.5000115746984218,
+    "recovery_treated": 0.5848985699920086,
+    "ate": 0.08488699529358683,
+    "frac_harmed": 0.369049,
+    "effect_x3_pos": 0.29974498609537475,
+    "effect_x3_nonpos": -0.13065274551507206,
+    "treat_all_regret": 0.0724486012882928
+  }
+}
