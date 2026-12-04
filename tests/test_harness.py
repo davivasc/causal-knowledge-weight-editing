@@ -315,3 +315,42 @@ def test_run_record_never_contains_the_api_key(params, x_sample, tmp_path, monke
     log = CallLog(tmp_path / "calls.jsonl")
     run_edit(task(), params, x_sample, Leaky("empty"), Budget(5, 5.0), log, SETTINGS)
     assert secret not in log.path.read_text()
+
+
+def test_batch_route_logs_like_the_live_route_at_half_price(params, x_sample, tmp_path):
+    from causal_edit.batch import BatchReplyEditor, FakeBatchClient, batch_requests, collect_replies
+
+    prompt = build_prompt(params, x_sample, task().knowledge, "A", True, 10)
+    client = FakeBatchClient("sign_flip", input_tokens=1000, output_tokens=8000)
+    requests, ids = batch_requests({"test/run": prompt}, "claude-opus-5-5", "high", 1000)
+    assert requests[0]["params"]["messages"][0]["content"] == prompt
+    batch = client.messages.batches.create(requests=requests)
+    reply = collect_replies(client, batch.id, ids)["test/run"]
+    editor = BatchReplyEditor(reply, prompt, MockEditor("empty"), "claude-opus-5-5", {})
+    budget = Budget(max_calls=10, max_usd=10.0)
+    record = run_edit(
+        task(), params, x_sample, editor, budget, CallLog(tmp_path / "b.jsonl"), SETTINGS
+    )
+    assert record["status"] == STATUS_OK and record["edits"]
+    full_price = SETTINGS.cost(1000, 8000)
+    assert np.isclose(record["cost_usd"], 0.5 * full_price)
+    assert record["turns"][0]["request_id"].startswith(batch.id)
+
+
+def test_batch_route_sends_the_retry_live_at_full_price(params, x_sample, tmp_path):
+    from causal_edit.batch import BatchReplyEditor, FakeBatchClient, batch_requests, collect_replies
+
+    prompt = build_prompt(params, x_sample, task().knowledge, "A", True, 10)
+    client = FakeBatchClient("invalid", input_tokens=1000, output_tokens=8000)
+    requests, ids = batch_requests({"test/run": prompt}, "claude-opus-5-5", "high", 1000)
+    reply = collect_replies(client, client.messages.batches.create(requests=requests).id, ids)
+    live = MockEditor("empty")
+    editor = BatchReplyEditor(reply["test/run"], prompt, live, "claude-opus-5-5", {})
+    record = run_edit(
+        task(), params, x_sample, editor, Budget(10, 10.0), CallLog(tmp_path / "b.jsonl"), SETTINGS
+    )
+    assert record["retried"] and record["status"] == STATUS_OK and live.requests == 1
+    with pytest.raises(Exception, match="does not match"):
+        BatchReplyEditor(reply["test/run"], "other prompt", live, "m", {}).complete(
+            [{"role": "user", "content": prompt}]
+        )

@@ -94,6 +94,38 @@ class MockEditor:
         return _reply(self._answer([], "No change."))
 
 
+def request_params(model: str, effort: str, max_output_tokens: int, messages: list) -> dict:
+    """The Messages API request body used by both the live and the batch route."""
+    return {
+        "model": model,
+        "max_tokens": max_output_tokens,
+        "messages": messages,
+        "thinking": {"type": "adaptive", "display": "summarized"},
+        "output_config": {"effort": effort},
+    }
+
+
+def reply_from_message(message, latency_seconds: float, request_id=None) -> dict:
+    """Turn an SDK Message into the plain reply dict the harness reads."""
+    content = []
+    for block in message.content:
+        dumped = block.model_dump(mode="json", exclude_none=True)
+        dumped.pop("signature", None)  # opaque and long; the summary text is what we keep
+        content.append(dumped)
+    details = getattr(message, "stop_details", None)
+    return {
+        "content": content,
+        "raw_content": message.content,  # sent back unchanged in multi-turn runs
+        "stop_reason": message.stop_reason,
+        "stop_category": getattr(details, "category", None) if details else None,
+        "model": message.model,
+        "request_id": request_id or getattr(message, "_request_id", None),
+        "input_tokens": message.usage.input_tokens,
+        "output_tokens": message.usage.output_tokens,
+        "latency_seconds": round(latency_seconds, 2),
+    }
+
+
 class LLMEditor:
     """Claude through the official SDK: one model, fixed settings, streamed, no retries.
 
@@ -125,13 +157,7 @@ class LLMEditor:
 
     def complete(self, messages: list, tools: list | None = None) -> dict:
         anthropic = self._anthropic
-        request = {
-            "model": self.model,
-            "max_tokens": self.max_output_tokens,
-            "messages": messages,
-            "thinking": {"type": "adaptive", "display": "summarized"},
-            "output_config": {"effort": self.effort},
-        }
+        request = request_params(self.model, self.effort, self.max_output_tokens, messages)
         if tools:
             request["tools"] = tools
         started = time.monotonic()
@@ -150,20 +176,4 @@ class LLMEditor:
         except anthropic.APIConnectionError as error:
             raise EditorAPIError(f"connection: {error}") from error
 
-        content = []
-        for block in message.content:
-            dumped = block.model_dump(mode="json", exclude_none=True)
-            dumped.pop("signature", None)  # opaque and long; the summary text is what we keep
-            content.append(dumped)
-        details = getattr(message, "stop_details", None)
-        return {
-            "content": content,
-            "raw_content": message.content,  # sent back unchanged in multi-turn runs
-            "stop_reason": message.stop_reason,
-            "stop_category": getattr(details, "category", None) if details else None,
-            "model": message.model,
-            "request_id": getattr(message, "_request_id", None),
-            "input_tokens": message.usage.input_tokens,
-            "output_tokens": message.usage.output_tokens,
-            "latency_seconds": round(time.monotonic() - started, 2),
-        }
+        return reply_from_message(message, time.monotonic() - started)

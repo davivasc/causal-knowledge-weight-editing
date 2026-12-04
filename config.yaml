@@ -87,3 +87,14 @@ editor:
   # Ceilings over ALL logs in logs/. The harness refuses any call that could pass them.
   max_calls: 100
   max_usd: 100.0
+
+# Re-run through the Anthropic API (scripts/run_batch.py, scripts not yet run). Overrides
+# `editor`. Logs go to logs/api/ and the ceilings below count only those logs.
+# Ceilings stay 0 until the user approves a budget: the script refuses to call until then.
+api_rerun:
+  model: claude-opus-5-5
+  effort: high                   # as in PLAN.md's editor table
+  price_input_per_mtok: 4.00     # list price, 2026-11; the batch route bills half
+  price_output_per_mtok: 20.00
+  max_calls: 0
+  max_usd: 0.0

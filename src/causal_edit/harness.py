@@ -519,7 +519,9 @@ def run_edit(
         except EditorAPIError as failure:
             status, error = STATUS_API_ERROR, str(failure)
             break
+        # A batch reply is billed at a discount; it says so itself (1.0 otherwise).
         spent = settings.cost(reply["input_tokens"], reply["output_tokens"])
+        spent *= float(reply.get("price_factor", 1.0))
         cost += spent
         budget.add_cost(spent)
         turns.append({key: value for key, value in reply.items() if key != "raw_content"})
